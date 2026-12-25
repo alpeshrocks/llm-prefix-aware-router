@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install clang++
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Build C++20 shared library and test binary
+        run: make build-cpp CXX=clang++
+
+      - name: Run C++20 unit tests
+        run: ./build/test_router
+
+      - name: Install Python dependencies
+        run: uv sync --frozen
+
+      - name: Lint and format check
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+
+      - name: Type check
+        run: uv run mypy src/
+
+      - name: Run pytest
+        env:
+          OMP_NUM_THREADS: "4"
+          VECLIB_MAXIMUM_THREADS: "4"
+        run: uv run pytest
+
+      - name: Validate Colab notebook and script syntax
+        run: |
+          uv run python -m py_compile scripts/run_colab.py
+          uv run python -c "import json, pathlib; nb = json.loads(pathlib.Path('notebooks/colab_prefix_router.ipynb').read_text()); assert nb['nbformat'] == 4 and len(nb['cells']) > 0"
