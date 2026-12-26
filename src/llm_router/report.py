@@ -348,11 +348,22 @@ def render_pd_disagg_svg(records: list[InferenceRecord], out_path: Path) -> None
     out_path.write_text("\n".join(parts) + "\n", encoding="utf-8")
 
 
+def _load_colab_records(results_dir: Path) -> list[InferenceRecord]:
+    colab_dir = results_dir / "colab"
+    if not colab_dir.is_dir():
+        return []
+    rows: list[InferenceRecord] = []
+    for path in sorted(colab_dir.glob("*.jsonl")):
+        rows.extend(read_jsonl(path))
+    return rows
+
+
 def _format_markdown_tables(
     micro_records: list[InferenceRecord],
     cpp_raw: dict[str, Any] | None,
     policy_records: list[InferenceRecord],
     pd_records: list[InferenceRecord],
+    colab_records: list[InferenceRecord] | None = None,
 ) -> str:
     sections: list[str] = []
 
@@ -443,6 +454,30 @@ def _format_markdown_tables(
             )
         sections.append("\n".join(lines))
 
+    if colab_records:
+        gpu_label = colab_records[0].hardware.chip_or_gpu
+        lines = [
+            f"### 4. Live Colab GPU 2-worker vLLM benchmark (`{gpu_label}`, `is_simulated=false`)",
+            "",
+            "Source: `results/colab/*.jsonl`. Measured over HTTP SSE against live vLLM workers.",
+            "",
+            "| Policy | TTFT P50 (ms) | TTFT P95 (ms) | TPOT P50 (ms) | Goodput (req/s) "
+            "| Router P50 (us) |",
+            "|---|---:|---:|---:|---:|---:|",
+        ]
+        for rec in colab_records:
+            lat = rec.latency
+            ex = rec.config.extra
+            if lat is None:
+                continue
+            lines.append(
+                f"| `{rec.config.method}` | {float(lat.ttft_ms_p50 or 0.0):.1f} | "
+                f"{float(lat.ttft_ms_p95 or 0.0):.1f} | {float(lat.tpot_ms_p50 or 0.0):.2f} | "
+                f"{float(lat.goodput_rps or 0.0):.2f} | "
+                f"{float(ex.get('router_latency_us_p50', 0.0)):.1f} |"
+            )
+        sections.append("\n".join(lines))
+
     if not sections:
         return "No result JSONL files found under `results/`. Run `make results` to generate them."
 
@@ -499,7 +534,10 @@ def generate_report(
     if pd_records:
         render_pd_disagg_svg(pd_records, d_dir / "pd_disagg.svg")
 
-    tables_md = _format_markdown_tables(micro_records, cpp_raw, policy_records, pd_records)
+    colab_records = _load_colab_records(res_dir)
+    tables_md = _format_markdown_tables(
+        micro_records, cpp_raw, policy_records, pd_records, colab_records
+    )
     results_md_path = res_dir / "RESULTS.md"
     res_dir.mkdir(parents=True, exist_ok=True)
     header = (

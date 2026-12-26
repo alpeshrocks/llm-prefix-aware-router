@@ -8,11 +8,11 @@ Measured on a shared Apple M3 host. C++20 and pure-Python engines produced ident
 
 | Engine | Cached Prefixes | Nodes | P50 (us) | P95 (us) | P99 (us) | Mean Hit Ratio | Load Avg 1m |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| C++20 native (`build/test_router`) | 10000 | 10017 | 0.208 | 0.875 | 1.666 | 74.9% | 61.64 |
-| C++20 (`ctypes`) | 1000 | 1017 | 15.750 | 37.041 | 63.584 | 75.1% | 61.64 |
-| Pure Python | 1000 | 1017 | 10.541 | 21.167 | 48.542 | 75.1% | 61.64 |
-| C++20 (`ctypes`) | 10000 | 10017 | 19.042 | 23.333 | 51.833 | 74.8% | 61.64 |
-| Pure Python | 10000 | 10017 | 13.083 | 18.625 | 33.458 | 74.8% | 61.64 |
+| C++20 native (`build/test_router`) | 10000 | 10017 | 0.500 | 1.250 | 1.792 | 74.9% | 10.20 |
+| C++20 (`ctypes`) | 1000 | 1017 | 21.334 | 113.417 | 546.083 | 75.1% | 26.01 |
+| Pure Python | 1000 | 1017 | 13.500 | 39.959 | 88.167 | 75.1% | 26.01 |
+| C++20 (`ctypes`) | 10000 | 10017 | 26.333 | 36.083 | 139.459 | 74.8% | 26.01 |
+| Pure Python | 10000 | 10017 | 16.750 | 26.791 | 70.500 | 74.8% | 26.01 |
 
 ### 2. Simulated 4-worker localhost HTTP SSE policy comparison (`is_simulated=true`)
 
@@ -20,16 +20,16 @@ All 5 policies replayed the same seeded open-loop Poisson traces against mock wo
 
 | Workload | Policy | Hit Rate | TTFT P50 (ms) | TTFT P95 (ms) | TTFT P99 (ms) | TPOT P50 (ms) | Goodput (req/s) | Gini | Max/Mean Skew | Router P50 (us) |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `multi_turn_agent` | `round_robin` | 53.6% | 83.9 | 152.2 | 161.6 | 3.41 | 13.08 | 0.000 | 1.00x | 5.9 |
-| `multi_turn_agent` | `least_inflight` | 65.3% | 48.2 | 140.8 | 168.2 | 3.41 | 13.19 | 0.375 | 2.00x | 8.2 |
-| `multi_turn_agent` | `kv_pressure` | 54.6% | 88.9 | 142.7 | 155.9 | 3.51 | 13.08 | 0.031 | 1.05x | 9.9 |
-| `multi_turn_agent` | `prefix_radix` | 84.0% | 37.1 | 138.8 | 238.7 | 3.52 | 12.89 | 0.044 | 1.10x | 102.2 |
-| `multi_turn_agent` | `pd_disaggregated` | 84.0% | 28.6 | 72.9 | 100.7 | 2.96 | 13.24 | 0.131 | 1.35x | 62.4 |
-| `single_turn_chat` | `round_robin` | 5.9% | 93.3 | 112.2 | 114.5 | 3.38 | 15.29 | 0.000 | 1.00x | 5.9 |
-| `single_turn_chat` | `least_inflight` | 5.9% | 92.4 | 111.2 | 111.7 | 3.39 | 15.29 | 0.256 | 1.60x | 6.5 |
-| `single_turn_chat` | `kv_pressure` | 5.9% | 95.6 | 112.6 | 113.8 | 3.47 | 15.26 | 0.000 | 1.00x | 8.5 |
-| `single_turn_chat` | `prefix_radix` | 5.9% | 95.6 | 113.0 | 116.3 | 3.44 | 15.27 | 0.000 | 1.00x | 56.0 |
-| `single_turn_chat` | `pd_disaggregated` | 6.1% | 73.8 | 85.6 | 92.3 | 2.99 | 15.33 | 0.066 | 1.18x | 56.6 |
+| `multi_turn_agent` | `round_robin` | 53.9% | 91.3 | 172.6 | 193.9 | 3.49 | 12.88 | 0.000 | 1.00x | 8.4 |
+| `multi_turn_agent` | `least_inflight` | 62.2% | 68.2 | 149.8 | 164.3 | 3.55 | 13.05 | 0.344 | 1.90x | 8.1 |
+| `multi_turn_agent` | `kv_pressure` | 56.7% | 80.9 | 152.3 | 172.8 | 3.58 | 13.08 | 0.037 | 1.10x | 7.9 |
+| `multi_turn_agent` | `prefix_radix` | 84.0% | 36.7 | 87.7 | 135.5 | 3.56 | 13.21 | 0.044 | 1.10x | 94.7 |
+| `multi_turn_agent` | `pd_disaggregated` | 84.0% | 35.5 | 94.1 | 99.8 | 3.04 | 13.24 | 0.131 | 1.35x | 79.7 |
+| `single_turn_chat` | `round_robin` | 5.9% | 96.3 | 116.3 | 118.5 | 3.48 | 15.28 | 0.000 | 1.00x | 6.4 |
+| `single_turn_chat` | `least_inflight` | 5.9% | 93.3 | 111.7 | 112.4 | 3.40 | 15.29 | 0.231 | 1.50x | 6.7 |
+| `single_turn_chat` | `kv_pressure` | 5.9% | 96.5 | 116.4 | 198.9 | 3.52 | 15.03 | 0.000 | 1.00x | 7.9 |
+| `single_turn_chat` | `prefix_radix` | 5.9% | 96.3 | 112.2 | 114.5 | 3.51 | 15.27 | 0.000 | 1.00x | 45.5 |
+| `single_turn_chat` | `pd_disaggregated` | 6.1% | 75.0 | 91.0 | 94.8 | 2.99 | 15.37 | 0.066 | 1.18x | 57.7 |
 
 ### 3. Analytical prefill-decode KV-transfer model (`is_simulated=true`)
 

@@ -1,1 +1,1 @@
-{"engine":"cpp20","cached_prefixes":10000,"lookups":10000,"total_nodes":10017,"p50_us":0.208000,"p95_us":0.875000,"p99_us":1.666000,"mean_hit_ratio":0.748967,"load_avg_1m":61.640137,"is_simulated":false}
+{"engine":"cpp20","cached_prefixes":10000,"lookups":10000,"total_nodes":10017,"p50_us":0.500000,"p95_us":1.250000,"p99_us":1.792000,"mean_hit_ratio":0.748967,"load_avg_1m":10.202637,"is_simulated":false}
