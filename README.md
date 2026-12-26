@@ -60,6 +60,15 @@ Llama-3-8B FP16 GQA (`131,072 bytes/token`, 128 KiB/token), assuming a 70% prefi
 | `nvlink` | 8192 | 1024.0 | 3.03 | 136.53 | 139.57 | 2.2% |
 | `infiniband` | 8192 | 1024.0 | 25.72 | 136.53 | 162.25 | 15.8% |
 | `ethernet` | 8192 | 1024.0 | 107.77 | 136.53 | 244.31 | 44.1% |
+
+### 4. Live Colab GPU 2-worker vLLM benchmark (`Tesla T4`, `is_simulated=false`)
+
+Source: `results/colab/*.jsonl`. Measured over HTTP SSE against live vLLM workers.
+
+| Policy | TTFT P50 (ms) | TTFT P95 (ms) | TPOT P50 (ms) | Goodput (req/s) | Router P50 (us) |
+|---|---:|---:|---:|---:|---:|
+| `round_robin` | 279.8 | 1584.9 | 73.85 | 2.88 | 17.0 |
+| `prefix_radix` | 232.8 | 391.5 | 70.29 | 2.86 | 91.6 |
 <!-- RESULTS:END -->
 
 ## Quick start
