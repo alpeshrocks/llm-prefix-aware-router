@@ -57,48 +57,64 @@ def _wait_for_health(urls: list[str], timeout_s: float = 420.0) -> None:
                 raise TimeoutError(f"Worker {url} did not become healthy within {timeout_s}s")
 
 
-def _launch_workers(args: argparse.Namespace) -> list[subprocess.Popen[bytes]]:
-    procs: list[subprocess.Popen[bytes]] = []
+def _detect_gpu_info(backend_label: str) -> tuple[str, float, float]:
+    if backend_label == "vllm":
+        try:
+            out = subprocess.check_output(
+                ["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
+                text=True,
+                stderr=subprocess.DEVNULL,
+            ).strip()
+            if out:
+                name_raw, mem_raw = [part.strip() for part in out.splitlines()[0].split(",", 1)]
+                mem_gb = round(float(mem_raw) / 1024.0, 2)
+                bw_map = {"T4": 320.0, "L4": 300.0, "A100": 2039.0}
+                bw = next((v for k, v in bw_map.items() if k in name_raw), 320.0)
+                return name_raw, mem_gb, bw
+        except (OSError, subprocess.SubprocessError, ValueError):
+            pass
+    return f"colab-{backend_label}", 16.0, 320.0
+
+
+def _launch_worker(args: argparse.Namespace, idx: int, port: int) -> subprocess.Popen[bytes]:
     if args.backend == "vllm":
-        for idx, port in enumerate(args.ports):
-            env = os.environ.copy()
-            env["CUDA_VISIBLE_DEVICES"] = str(args.gpus[idx % len(args.gpus)])
-            cmd = [
-                sys.executable,
-                "-m",
-                "vllm.entrypoints.openai.api_server",
-                "--model",
-                args.model,
-                "--host",
-                "127.0.0.1",
-                "--port",
-                str(port),
-                "--max-model-len",
-                str(args.max_model_len),
-                "--gpu-memory-utilization",
-                str(args.gpu_memory_utilization),
-                "--enable-prefix-caching",
-            ]
-            if args.enforce_eager:
-                cmd.append("--enforce-eager")
-            procs.append(subprocess.Popen(cmd, env=env))
-    elif args.backend == "llama-server":
-        for port in args.ports:
-            cmd = [
-                "llama-server",
-                "--model",
-                args.model,
-                "--host",
-                "127.0.0.1",
-                "--port",
-                str(port),
-                "--ctx-size",
-                str(args.max_model_len),
-            ]
-            procs.append(subprocess.Popen(cmd))
-    else:
-        raise ValueError(f"Unsupported backend for subprocess launch: {args.backend}")
-    return procs
+        env = os.environ.copy()
+        env["CUDA_VISIBLE_DEVICES"] = str(args.gpus[idx % len(args.gpus)])
+        cmd = [
+            sys.executable,
+            "-m",
+            "vllm.entrypoints.openai.api_server",
+            "--model",
+            args.model,
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(port),
+            "--max-model-len",
+            str(args.max_model_len),
+            "--max-num-seqs",
+            str(args.max_num_seqs),
+            "--gpu-memory-utilization",
+            str(args.gpu_memory_utilization),
+            "--enable-prefix-caching",
+        ]
+        if args.enforce_eager:
+            cmd.append("--enforce-eager")
+        return subprocess.Popen(cmd, env=env)
+    if args.backend == "llama-server":
+        cmd = [
+            "llama-server",
+            "--model",
+            args.model,
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(port),
+            "--ctx-size",
+            str(args.max_model_len),
+        ]
+        return subprocess.Popen(cmd)
+    raise ValueError(f"Unsupported backend for subprocess launch: {args.backend}")
 
 
 async def _send_openai_sse(
@@ -194,20 +210,22 @@ async def _benchmark_policy(
     counts = [float(c) for c in gw_stats["worker_requests"]]
     load_1m = float(os.getloadavg()[0]) if hasattr(os, "getloadavg") else 0.0
 
+    gpu_name, gpu_mem_gb, gpu_bw_gbps = _detect_gpu_info(backend_label)
+    params_m = 500.0 if "0.5B" in model_name else 1500.0
     return InferenceRecord(
         run_id=f"colab-{backend_label}-{policy}",
         timestamp_utc=utc_now_iso(),
         hardware=HardwareInfo(
             device="cuda" if backend_label == "vllm" else "cpu",
-            chip_or_gpu=f"colab-{backend_label}",
-            memory_gb=40.0,
-            theoretical_bw_gbps=1555.0,
+            chip_or_gpu=gpu_name,
+            memory_gb=gpu_mem_gb,
+            theoretical_bw_gbps=gpu_bw_gbps,
             load_avg_1m=load_1m,
             is_simulated=False,
         ),
         model=ModelInfo(
             name=model_name,
-            params_m=1500.0,
+            params_m=params_m,
             weight_bits=16.0,
             kv_bits=16.0,
             backend="vllm" if backend_label == "vllm" else "llama.cpp",
@@ -244,7 +262,8 @@ def main() -> int:
     parser.add_argument("--model", required=True)
     parser.add_argument("--ports", type=int, nargs=2, default=[8001, 8002])
     parser.add_argument("--gpus", type=int, nargs="+", default=[0])
-    parser.add_argument("--max-model-len", type=int, default=4096)
+    parser.add_argument("--max-model-len", type=int, default=1024)
+    parser.add_argument("--max-num-seqs", type=int, default=8)
     parser.add_argument("--gpu-memory-utilization", type=float, default=0.42)
     parser.add_argument("--requests", type=int, default=40)
     parser.add_argument("--arrival-rps", type=float, default=3.0)
@@ -256,17 +275,21 @@ def main() -> int:
     args = parser.parse_args()
 
     urls = [f"http://127.0.0.1:{p}" for p in args.ports]
-    procs = _launch_workers(args)
+    procs: list[subprocess.Popen[bytes]] = []
     try:
-        _wait_for_health(urls, timeout_s=args.health_timeout)
+        # Launch sequentially so worker 1 releases warmup profiling memory before worker 2 starts.
+        for idx, port in enumerate(args.ports):
+            proc = _launch_worker(args, idx, port)
+            procs.append(proc)
+            _wait_for_health([urls[idx]], timeout_s=args.health_timeout)
         trace = generate_multi_turn_agent_trace(
             num_requests=args.requests,
             arrival_rps=args.arrival_rps,
             output_tokens=args.output_tokens,
             seed=args.seed,
-            system_chunks=24,
-            repo_context_chunks=16,
-            turn_delta_chunks=4,
+            system_chunks=12,
+            repo_context_chunks=8,
+            turn_delta_chunks=2,
         )
         records = [
             asyncio.run(_benchmark_policy(urls, policy, args.model, trace, args.backend, args.seed))
