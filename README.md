@@ -140,11 +140,11 @@ CI (`.github/workflows/ci.yml`) compiles the C++20 library and test binary with 
 
 Calling C++20 through `ctypes` added enough overhead to beat the tree lookup itself. Inside C++20 (`results/cpp_microbench_raw.jsonl`), lookup takes under a microsecond across 10,000 cached prefixes. Through `ctypes` (`results/router_microbench.jsonl`), packing a Python sequence into a new `ctypes.c_uint64` array on every call made it slower than pure-Python `PyRadixPrefixRouter`. A zero-copy buffer binding or C++ HTTP ingress would drop that copy cost.
 
-On this run (`load_avg_1m=61.64` on a shared MacBook), `pd_disaggregated` posted the lowest TTFT and TPOT on both workloads (`multi_turn_agent` P95 TTFT 72.9 ms, P50 TPOT 2.96 ms; `single_turn_chat` P95 TTFT 85.6 ms, P50 TPOT 2.99 ms). `prefix_radix` matched the 84.0% hit rate on `multi_turn_agent` but hit a P99 TTFT tail spike of 238.7 ms, pulling its SLA goodput slightly below `round_robin` (12.89 vs. 13.08 req/s). Those localhost HTTP numbers swing under shared-host contention, and the fixed 2-prefill, 2-decode split does not reflect real GPU scheduling.
+On the latest simulated 4-worker run (`load_avg_1m=26.01` on a shared MacBook), `prefix_radix` matched the 84.0% hit rate on `multi_turn_agent` and cut TTFT P50 from 91.3 to 36.7 ms (P95 172.6 to 87.7 ms), while `pd_disaggregated` posted the lowest P99 TTFT (99.8 ms) and TPOT (3.04 ms) on both workloads. Localhost HTTP numbers swing under shared-host contention, and the fixed 2-prefill, 2-decode split does not reflect real GPU scheduling.
 
 Policy benchmarks use `mock_worker.py` (modeled prefill, cache-read, decode contention, and queueing delays) with no real GPU weights or KV tensors. Those rows carry `is_simulated=true` and do not represent GPU throughput. Likewise, `pd_disaggregated` uses an analytical bandwidth plus RTT formula (`131,072 bytes/token`) in place of real NVLink or RDMA transfers.
 
-`scripts/run_colab.py` and `notebooks/colab_prefix_router.ipynb` passed local syntax and JSON checks (`py_compile` and JSON load), but have not run against real `vLLM` GPU workers.
+The live Colab GPU run in `results/colab/colab_live.jsonl` launched two sequential `vLLM` workers serving `Qwen/Qwen2.5-0.5B-Instruct` on one 15 GiB Tesla T4 (`--max-model-len 1024 --max-num-seqs 8 --enforce-eager`). Running two `1.5B` workers simultaneously on one 15 GiB T4 failed during KV cache planning because both workers spiked warmup memory at once.
 
 C++20 and Python router lookup timings came from a shared Apple M3 laptop. Each row in `results/*.jsonl` records `load_avg_1m`.
 
