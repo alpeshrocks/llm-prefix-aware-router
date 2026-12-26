@@ -41,7 +41,7 @@ from llm_router.proxy import BackendTarget, GatewayConfig, create_gateway_app  #
 from llm_router.workload import TraceRequest, generate_multi_turn_agent_trace  # noqa: E402
 
 
-def _wait_for_health(urls: list[str], timeout_s: float = 180.0) -> None:
+def _wait_for_health(urls: list[str], timeout_s: float = 420.0) -> None:
     deadline = time.time() + timeout_s
     with httpx.Client(timeout=5.0) as client:
         for url in urls:
@@ -79,6 +79,8 @@ def _launch_workers(args: argparse.Namespace) -> list[subprocess.Popen[bytes]]:
                 str(args.gpu_memory_utilization),
                 "--enable-prefix-caching",
             ]
+            if args.enforce_eager:
+                cmd.append("--enforce-eager")
             procs.append(subprocess.Popen(cmd, env=env))
     elif args.backend == "llama-server":
         for port in args.ports:
@@ -248,13 +250,15 @@ def main() -> int:
     parser.add_argument("--arrival-rps", type=float, default=3.0)
     parser.add_argument("--output-tokens", type=int, default=32)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--health-timeout", type=float, default=420.0)
+    parser.add_argument("--enforce-eager", action="store_true")
     parser.add_argument("--out", type=Path, default=Path("results/colab_live.jsonl"))
     args = parser.parse_args()
 
     urls = [f"http://127.0.0.1:{p}" for p in args.ports]
     procs = _launch_workers(args)
     try:
-        _wait_for_health(urls)
+        _wait_for_health(urls, timeout_s=args.health_timeout)
         trace = generate_multi_turn_agent_trace(
             num_requests=args.requests,
             arrival_rps=args.arrival_rps,
